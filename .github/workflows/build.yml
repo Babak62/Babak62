@@ -1,39 +1,74 @@
-name: Build Android APK v2.5
+name: Build TarikhNegar Android APK v2.6.4 Release
+
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Extract version 2.5 Android source
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract TarikhNegar v2.6.4 source
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name 'tarikhnegar-v2.5-native-processing-source.zip' -print -quit)
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name 'TarikhNegar-v2.6.4-release-ready-source.zip' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
-            echo 'Version 2.5 source ZIP was not found in repository root.'
+            echo "TarikhNegar-v2.6.4-release-ready-source.zip was not found in repository root"
             exit 1
           fi
-          mkdir -p /tmp/tarikhnegar-source
-          unzip -q "$ZIP_FILE" -d /tmp/tarikhnegar-source
-          cp -a /tmp/tarikhnegar-source/tarikhnegar-android/. .
-      - uses: actions/setup-java@v4
+          mkdir -p "$RUNNER_TEMP/tarikhnegar-source"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/tarikhnegar-source"
+          cp -a "$RUNNER_TEMP/tarikhnegar-source/tarikhnegar-android/." .
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Android SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
-      - uses: gradle/actions/setup-gradle@v4
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Build debug APK v2.5
-        run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+
+      - name: Restore release signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing GitHub secret: KEYSTORE_BASE64"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tarikhnegar-release.jks"
+          test -s "$RUNNER_TEMP/tarikhnegar-release.jks"
+
+      - name: Build signed release APK v2.6.4
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/tarikhnegar-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
         with:
-          name: tarikhnegar-v2.5-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: tarikhnegar-v2.6.4-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
