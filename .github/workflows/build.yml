@@ -35,7 +35,6 @@ jobs:
 
           if [ -z "$ZIP_FILE" ]; then
             echo "ERROR: AksChin-Android-GitHub.zip پیدا نشد."
-            echo "فایل‌های ZIP موجود در مخزن:"
             find . -maxdepth 3 -type f -name '*.zip' -print
             exit 1
           fi
@@ -55,6 +54,18 @@ jobs:
           fi
 
           cp -a "$ROOT/." .
+
+      - name: جایگزینی تحلیلگر عکس با نسخه اصلاح‌شده
+        shell: bash
+        run: |
+          if [ ! -f "PhotoAnalyzer.kt" ]; then
+            echo "ERROR: فایل اصلاح‌شده PhotoAnalyzer.kt در ریشه مخزن پیدا نشد."
+            exit 1
+          fi
+
+          TARGET="app/src/main/java/ir/aks_yar/app/PhotoAnalyzer.kt"
+          mkdir -p "$(dirname "$TARGET")"
+          cp "PhotoAnalyzer.kt" "$TARGET"
 
       - name: ساخت APK
         run: gradle --no-daemon assembleDebug
