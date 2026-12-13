@@ -12,8 +12,9 @@ jobs:
   build:
     name: ساخت نسخه آزمایشی عکس‌چین
     runs-on: ubuntu-latest
+
     steps:
-      - name: دریافت مخزن
+      - name: دریافت سورس
         uses: actions/checkout@v4
 
       - name: نصب Java
@@ -28,23 +29,37 @@ jobs:
           gradle-version: '8.9'
 
       - name: استخراج سورس عکس‌چین
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 2 -type f -name 'AksChin-Android-GitHub.zip' -print -quit)
+          ZIP_FILE=$(find . -maxdepth 3 -type f -name 'AksChin-Android-GitHub.zip' -print -quit)
+
           if [ -z "$ZIP_FILE" ]; then
-            echo "فایل AksChin-Android-GitHub.zip پیدا نشد"
+            echo "ERROR: AksChin-Android-GitHub.zip پیدا نشد."
+            echo "فایل‌های ZIP موجود در مخزن:"
+            find . -maxdepth 3 -type f -name '*.zip' -print
             exit 1
           fi
+
           mkdir -p "$RUNNER_TEMP/akschin"
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/akschin"
-          cp -a "$RUNNER_TEMP/akschin/app" .
-          cp "$RUNNER_TEMP/akschin/settings.gradle.kts" .
-          cp "$RUNNER_TEMP/akschin/build.gradle.kts" .
-          cp "$RUNNER_TEMP/akschin/gradle.properties" .
+
+          ROOT="$RUNNER_TEMP/akschin"
+          if [ ! -f "$ROOT/settings.gradle.kts" ]; then
+            ROOT=$(find "$RUNNER_TEMP/akschin" -name settings.gradle.kts -print -quit | xargs -r dirname)
+          fi
+
+          if [ -z "$ROOT" ] || [ ! -f "$ROOT/settings.gradle.kts" ] || [ ! -d "$ROOT/app" ]; then
+            echo "ERROR: ساختار پروژه اندروید داخل ZIP پیدا نشد."
+            find "$RUNNER_TEMP/akschin" -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          cp -a "$ROOT/." .
 
       - name: ساخت APK
         run: gradle --no-daemon assembleDebug
 
-      - name: بارگذاری APK
+      - name: ذخیره فایل APK
         uses: actions/upload-artifact@v4
         with:
           name: AksChin-debug-apk
