@@ -1,72 +1,52 @@
-
-name: Build TarikhNegar Android APK v2.6.4 Release
+name: ساخت APK عکس‌چین
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ "main" ]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: ساخت نسخه آزمایشی عکس‌چین
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: دریافت مخزن
         uses: actions/checkout@v4
 
-      - name: Extract TarikhNegar v2.6.4 source
-        shell: bash
-        run: |
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name 'TarikhNegar-v2.6.4-release-ready-source.zip' -print -quit)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "TarikhNegar-v2.6.4-release-ready-source.zip was not found in repository root"
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/tarikhnegar-source"
-          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/tarikhnegar-source"
-          cp -a "$RUNNER_TEMP/tarikhnegar-source/tarikhnegar-android/." .
-
-      - name: Set up Java 17
+      - name: نصب Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-        
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-      - name: Set up Gradle
+      - name: آماده‌سازی Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '8.9'
 
-      - name: Restore release signing key
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      - name: استخراج سورس عکس‌چین
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Missing GitHub secret: KEYSTORE_BASE64"
+          ZIP_FILE=$(find . -maxdepth 2 -type f -name 'AksChin-Android-GitHub.zip' -print -quit)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "فایل AksChin-Android-GitHub.zip پیدا نشد"
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tarikhnegar-release.jks"
-          test -s "$RUNNER_TEMP/tarikhnegar-release.jks"
+          mkdir -p "$RUNNER_TEMP/akschin"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/akschin"
+          cp -a "$RUNNER_TEMP/akschin/app" .
+          cp "$RUNNER_TEMP/akschin/settings.gradle.kts" .
+          cp "$RUNNER_TEMP/akschin/build.gradle.kts" .
+          cp "$RUNNER_TEMP/akschin/gradle.properties" .
 
-      - name: Build signed release APK v2.6.4
-        env:
-          KEYSTORE_FILE: ${{ runner.temp }}/tarikhnegar-release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: gradle --no-daemon assembleRelease
+      - name: ساخت APK
+        run: gradle --no-daemon assembleDebug
 
-      - name: Upload signed release APK
+      - name: بارگذاری APK
         uses: actions/upload-artifact@v4
         with:
-          name: tarikhnegar-v2.6.4-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: AksChin-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
