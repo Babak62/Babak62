@@ -1,119 +1,121 @@
 package ir.aks_yar.app
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import java.security.MessageDigest
 import kotlin.math.abs
+import kotlin.math.max
 
-data class Analysis(
-    val sha256: String,
-    val dHash: Long,
-    val sharpness: Double,
-    val exposure: Double
-)
+/**
+ * Groups exact duplicates and visually similar burst shots.
+ *
+ * Burst-time proximity is only used as an additional candidate signal:
+ * images still need to pass a visual-hash and aspect-ratio check.
+ */
+object Grouping {
+    private const val HASH_THRESHOLD = 10
+    private const val BURST_HASH_THRESHOLD = 16
+    private const val BURST_WINDOW_SECONDS = 20L
+    private const val CHUNKS = 11
+    private const val CHUNK_BITS = 6
 
-object PhotoAnalyzer {
+    fun build(items: List<PhotoItem>): List<PhotoGroup> {
+        if (items.size < 2) return emptyList()
 
-    // Block body is required because this function uses early returns (return null).
-    fun analyze(context: Context, uri: Uri): Analysis? {
-        return try {
-            // Hash the original file as a stream to avoid loading a full-resolution
-            // photo into memory just for SHA-256.
-            val digest = MessageDigest.getInstance("SHA-256")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (count > 0) digest.update(buffer, 0, count)
-                }
-            } ?: return null
+        val parent = IntArray(items.size) { it }
 
-            val sha = digest.digest().joinToString("") { byte ->
-                "%02x".format(byte)
+        fun root(value: Int): Int {
+            var i = value
+            while (parent[i] != i) {
+                parent[i] = parent[parent[i]]
+                i = parent[i]
             }
-
-            val bounds = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, bounds)
-            } ?: return null
-
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = calculateSample(bounds.outWidth, bounds.outHeight)
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-
-            val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, options)
-            } ?: return null
-
-            try {
-                val small = Bitmap.createScaledBitmap(bitmap, 9, 8, true)
-                var hash = 0L
-
-                for (y in 0 until 8) {
-                    for (x in 0 until 8) {
-                        val left = gray(small.getPixel(x, y))
-                        val right = gray(small.getPixel(x + 1, y))
-                        hash = (hash shl 1) or if (left > right) 1L else 0L
-                    }
-                }
-                small.recycle()
-
-                val sample64 = Bitmap.createScaledBitmap(bitmap, 64, 64, true)
-                try {
-                    var mean = 0.0
-                    var sharp = 0.0
-                    var count = 0
-
-                    for (y in 1 until 63) {
-                        for (x in 1 until 63) {
-                            val value = gray(sample64.getPixel(x, y))
-                            sharp += abs(value - gray(sample64.getPixel(x - 1, y)))
-                            sharp += abs(value - gray(sample64.getPixel(x, y - 1)))
-                            mean += value
-                            count++
-                        }
-                    }
-
-                    val exposure =
-                        1.0 - abs((mean / count) - 128.0) / 128.0
-
-                    Analysis(
-                        sha256 = sha,
-                        dHash = hash,
-                        sharpness = sharp / count,
-                        exposure = exposure.coerceIn(0.0, 1.0)
-                    )
-                } finally {
-                    if (sample64 !== bitmap) sample64.recycle()
-                }
-            } finally {
-                bitmap.recycle()
-            }
-        } catch (_: Exception) {
-            null
+            return i
         }
+
+        fun union(a: Int, b: Int) {
+            val ra = root(a)
+            val rb = root(b)
+            if (ra != rb) parent[rb] = ra
+        }
+
+        val hashBuckets = HashMap<String, MutableList<Int>>()
+        val exactHashes = HashMap<String, Int>()
+        val timeBuckets = HashMap<Long, MutableList<Int>>()
+
+        items.forEachIndexed { index, photo ->
+            val candidates = LinkedHashSet<Int>()
+
+            // Exact duplicate candidates.
+            exactHashes[photo.sha256]?.let(candidates::add)
+
+            // Perceptual-hash candidates. For <=10 differing bits, at least
+            // one of these 11 chunks must match exactly.
+            for (chunk in 0 until CHUNKS) {
+                val bits = if (chunk == CHUNKS - 1) 4 else CHUNK_BITS
+                val shift = chunk * CHUNK_BITS
+                val mask = (1L shl bits) - 1L
+                val part = (photo.dHash ushr shift) and mask
+                hashBuckets["$chunk:$part"]?.let(candidates::addAll)
+            }
+
+            // Burst candidates: photos taken within a short time window.
+            // They are still checked for visual similarity below.
+            val timeKey = photo.dateAdded / BURST_WINDOW_SECONDS
+            for (nearbyKey in (timeKey - 1)..(timeKey + 1)) {
+                timeBuckets[nearbyKey]?.let(candidates::addAll)
+            }
+
+            for (otherIndex in candidates) {
+                val other = items[otherIndex]
+                val sameVisual = visuallySimilar(photo, other, HASH_THRESHOLD)
+                val nearbyBurst = abs(photo.dateAdded - other.dateAdded) <= BURST_WINDOW_SECONDS &&
+                    visuallySimilar(photo, other, BURST_HASH_THRESHOLD)
+
+                if (photo.sha256 == other.sha256 || sameVisual || nearbyBurst) {
+                    union(index, otherIndex)
+                }
+            }
+
+            // Index current image for subsequent images.
+            for (chunk in 0 until CHUNKS) {
+                val bits = if (chunk == CHUNKS - 1) 4 else CHUNK_BITS
+                val shift = chunk * CHUNK_BITS
+                val mask = (1L shl bits) - 1L
+                val key = "$chunk:${(photo.dHash ushr shift) and mask}"
+                hashBuckets.getOrPut(key) { mutableListOf() }.add(index)
+            }
+            exactHashes[photo.sha256] = index
+            timeBuckets.getOrPut(timeKey) { mutableListOf() }.add(index)
+        }
+
+        return items.indices
+            .groupBy { root(it) }
+            .values
+            .mapNotNull { indexes ->
+                val group = indexes.map { items[it] }
+                if (group.size < 2) null
+                else PhotoGroup(
+                    id = group.first().id,
+                    photos = group,
+                    exact = group.all { it.sha256 == group.first().sha256 }
+                )
+            }
+            .sortedByDescending { it.photos.size }
     }
 
-    private fun calculateSample(width: Int, height: Int): Int {
-        var sample = 1
-        while (maxOf(width, height) / (sample * 2) >= 1600) {
-            sample *= 2
+    private fun visuallySimilar(
+        a: PhotoItem,
+        b: PhotoItem,
+        threshold: Int
+    ): Boolean {
+        if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) {
+            return false
         }
-        return sample
-    }
 
-    private fun gray(color: Int): Double {
-        val red = (color shr 16) and 255
-        val green = (color shr 8) and 255
-        val blue = color and 255
-        return 0.299 * red + 0.587 * green + 0.114 * blue
+        val ratioA = a.width.toDouble() / a.height
+        val ratioB = b.width.toDouble() / b.height
+        val ratioDifference = abs(ratioA - ratioB) / max(ratioA, ratioB)
+
+        if (ratioDifference > 0.12) return false
+
+        return java.lang.Long.bitCount(a.dHash xor b.dHash) <= threshold
     }
 }
