@@ -31,10 +31,10 @@ jobs:
       - name: استخراج سورس کامل عکس‌چین
         shell: bash
         run: |
-          ZIP_FILE=$(find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name 'AksChin-Android-Complete.zip' -print -quit)
+          ZIP_FILE=$(find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name 'AksChin-Android-v0.4.0.zip' -print -quit)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: فایل AksChin-Android-Complete.zip در ریشه مخزن پیدا نشد."
+            echo "ERROR: فایل AksChin-Android-v0.4.0.zip در ریشه مخزن پیدا نشد."
             echo "فایل‌های ZIP موجود:"
             find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name '*.zip' -print
             exit 1
