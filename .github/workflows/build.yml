@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           ZIP_FILE="./AksChin-Android-v0.4.1-Release-Ready.zip"
           if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "فایل سورس پیدا نشد: $ZIP_FILE"
+            echo "فایل سورس پیدا نشد"
             ls -la
             exit 1
           fi
@@ -43,34 +43,35 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: بررسی و آماده‌سازی کلید امضا
+      - name: آماده‌سازی کلید امضا
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KS_BASE64: ${{ secrets.AKSCHIN_KEYSTORE_BASE64 }}
+          KS_PASSWORD: ${{ secrets.AKSCHIN_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.AKSCHIN_KEY_ALIAS }}
+          K_PASSWORD: ${{ secrets.AKSCHIN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_BASE64"
-          test -n "$KEYSTORE_PASSWORD"
-          test -n "$KEY_ALIAS"
-          test -n "$KEY_PASSWORD"
+          test -n "$KS_BASE64"
+          test -n "$KS_PASSWORD"
+          test -n "$KS_ALIAS"
+          test -n "$K_PASSWORD"
           mkdir -p "$PROJECT_DIR/app"
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$PROJECT_DIR/app/release-keystore.jks"
+          echo "$KS_BASE64" | base64 --decode > "$PROJECT_DIR/app/release-keystore.jks"
           test -s "$PROJECT_DIR/app/release-keystore.jks"
+          keytool -list -keystore "$PROJECT_DIR/app/release-keystore.jks" -storepass "$KS_PASSWORD" -alias "$KS_ALIAS"
 
-      - name: ساخت APK نسخه Release
+      - name: ساخت APK نسخه انتشار
         working-directory: ${{ env.PROJECT_DIR }}
         env:
           KEYSTORE_PATH: ${{ env.PROJECT_DIR }}/app/release-keystore.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.AKSCHIN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AKSCHIN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AKSCHIN_KEY_PASSWORD }}
         run: |
           gradle --no-daemon assembleRelease
 
-      - name: ذخیره APK امضاشده
+      - name: بارگذاری APK امضاشده
         uses: actions/upload-artifact@v4
         with:
           name: AksChin-release-0.4.1
