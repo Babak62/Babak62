@@ -30,29 +30,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/AksChin-Android-v0.5.2-Improved.zip"
-
+          ZIP_FILE="$GITHUB_WORKSPACE/AksChin-Android-v0.5.3-Improved.zip"
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: فایل AksChin-Android-v0.5.2-Improved.zip پیدا نشد."
+            echo "ERROR: فایل AksChin-Android-v0.5.3-Improved.zip پیدا نشد."
             exit 1
           fi
-
           EXTRACT_DIR="$RUNNER_TEMP/akschin-source"
           mkdir -p "$EXTRACT_DIR"
           unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
-
           SETTINGS_FILE="$(find "$EXTRACT_DIR" -type f -name settings.gradle.kts -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
             echo "ERROR: فایل settings.gradle.kts داخل ZIP پیدا نشد."
             exit 1
           fi
-
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: فایل app/build.gradle.kts پیدا نشد."
-            exit 1
-          fi
-
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
           cp -a "$PROJECT_DIR/." "$GITHUB_WORKSPACE/"
 
       - name: بررسی تنظیمات امضا
@@ -63,16 +55,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.AKSCHIN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_BASE64" || (echo "Missing AKSCHIN_KEYSTORE_BASE64" && exit 1)
-          test -n "$KEYSTORE_PASSWORD" || (echo "Missing AKSCHIN_KEYSTORE_PASSWORD" && exit 1)
-          test -n "$KEY_ALIAS" || (echo "Missing AKSCHIN_KEY_ALIAS" && exit 1)
-          test -n "$KEY_PASSWORD" || (echo "Missing AKSCHIN_KEY_PASSWORD" && exit 1)
-
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
           mkdir -p app
           echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
           test -s app/release-keystore.jks
-          keytool -list -keystore app/release-keystore.jks \
-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
+          keytool -list -keystore app/release-keystore.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
 
       - name: ساخت APK نسخه انتشار
         env:
@@ -85,6 +75,6 @@ jobs:
       - name: بارگذاری APK امضاشده
         uses: actions/upload-artifact@v4
         with:
-          name: AksChin-release-0.5.2
+          name: AksChin-release-0.5.3
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
